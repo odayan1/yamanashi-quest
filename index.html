@@ -65,7 +65,7 @@ svg.map{width:100%;height:100%;touch-action:manipulation}
 .shake{animation:shake .35s}
 @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .qbox{margin:0 10px;background:var(--win);border:3px solid #fff;border-radius:12px;padding:10px 12px;font-size:17px;line-height:1.5}
-.mini{flex:1;min-height:120px;margin:8px 10px 0;border-radius:12px;overflow:hidden;background:#9bd4f5;position:relative}
+.mini{flex:1;min-height:190px;margin:8px 10px 0;border-radius:12px;overflow:hidden;background:#9bd4f5;position:relative}
 .mini svg{width:100%;height:100%}
 .choices{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 10px}
 .ch{min-height:54px;border:3px solid #fff;border-radius:12px;background:#24324f;color:#fff;font-size:16px;font-weight:700;padding:6px;line-height:1.25;word-break:keep-all;overflow-wrap:anywhere}
@@ -108,7 +108,7 @@ svg.map{width:100%;height:100%;touch-action:manipulation}
 #bub .row{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
 #bub button{border:none;border-radius:10px;padding:8px 16px;font-weight:700;background:#7b2cbf;color:#fff}
 #bub .skip{background:#e2e8f0;color:var(--ink)}
-.toast{position:fixed;left:50%;bottom:140px;transform:translateX(-50%);background:var(--gold);color:#3b2600;font-weight:700;padding:10px 18px;border-radius:12px;z-index:70;display:none;font-size:17px;text-align:center}
+.toast{pointer-events:none;position:fixed;left:50%;top:64px;transform:translateX(-50%);background:var(--gold);color:#3b2600;font-weight:700;padding:10px 18px;border-radius:12px;z-index:70;display:none;font-size:17px;text-align:center}
 .small{font-size:12px;opacity:.75}
 </style>
 </head>
@@ -289,7 +289,7 @@ function drawMap(svg, opt) {
   });
   // 小さい町は 押しやすいように 見えない丸を重ねる
   if (opt.onTap) {
-    CODES.forEach(c => { if (T[c].small) el("circle", { cx: T[c].cx, cy: T[c].cy, r: 11 * k, fill: "transparent", "data-c": c }, g); });
+    CODES.forEach(c => { if (T[c].small) el("circle", { cx: T[c].cx, cy: T[c].cy, r: 16 * k, fill: "transparent", "data-c": c }, g); });
   }
   // 山
   if (opt.mountains) MOUNTAINS.forEach(m => { const t = el("text", { x: m.x, y: m.y, class: "mt" }, svg); t.style.fontSize = (10 * k) + "px"; t.style.strokeWidth = (2.5 * k) + "px"; t.textContent = "▲" + m.n; });
@@ -297,7 +297,7 @@ function drawMap(svg, opt) {
   CODES.forEach(c => {
     const t = T[c]; let txt = null, cls = "lbl";
     // ctx：問題の 地図。答えの 地域の外の 知っている 町と、甲府市（目じるし）だけ 名前を出す
-    const ctx = opt.labels === "ctx" && G.cleared[c] && c !== opt.hide && (chOf(c) !== chOf(opt.hide) || c === "19201");
+    const ctx = opt.labels === "ctx" && shownOnQMap(c, opt.hide);
     if (opt.labels === "all" || (opt.labels === "cleared" && G.cleared[c]) || ctx) txt = t.name;
     else if (opt.labels === "cleared" && isOpen(c)) { txt = "？"; cls = "q"; }
     if (opt.forceLabel && opt.forceLabel[c]) { txt = t.name; cls = "lbl"; }
@@ -370,28 +370,39 @@ function tapTown(c) {
   if (!isOpen(c)) { renderWorld(`その先は まだ 霧が こい…。<b>${CH[unlockedCh()].name}</b> の ボスを たおすと 進めるよ。`); return; }
   if (G.cleared[c]) {
     G.cur = c; save();
+    if (c === "19201" && !G.kofu) { renderWorld(); return kofuEvent(); }  // 賢者に まけた・にげたときは 甲府で もう一度
     // ふっかつの書に まだの問題があれば ときどき「まちがいの影」が出る
     const rest = bookOpen();
-    if (rest.length && Math.random() < .35) { renderWorld(); setTimeout(() => startReview(true), 450); return; }
+    if (rest.length && Math.random() < .35) { renderWorld("…なにかの 気配が する！"); busy = true; setTimeout(() => { busy = false; startReview(true); }, 450); return; }
     renderWorld(`${t.name}（${t.yomi}）に ついた。${t.faces && t.faces.length ? "🏞️ " + t.faces[0].short : ""}`);
     return;
   }
   if (!frontier().includes(c)) { renderWorld(`その町は まだ 遠い。光っている町から 順に 進もう。`); return; }
+  const cn = chOf(c);
+  if (!G.pointSeen[cn] && !(G.pointAsked || {})[cn]) {  // 地域の はじめに 1回だけ「ポイントを 見る？」
+    G.pointAsked = G.pointAsked || {}; G.pointAsked[cn] = 1; save();
+    modal(`<h2>📜 ${CH[cn].name}に 入るよ</h2><p>はじめての 地域。先に「${CH[cn].name}の ポイント」で、町の 場所の 見方を 見ておく？</p><div class="row"><button class="b g" id="aNo">いきなり 進む</button><button class="b" id="aYes">ポイントを 見る</button></div>`);
+    $("aYes").onclick = () => { closeModal(); point(cn); };
+    $("aNo").onclick = () => { closeModal(); tapTown(c); };
+    return;
+  }
   G.cur = c; save(); renderWorld(`？？？の 町に 入った… なにかが 出てきた！`);
   busy = true; setTimeout(() => { busy = false; startTown(c); }, 550);
 }
 
 // ================= 問題をつくる =================
 // 種類：where（光った町は？）／tap（地図でタップ）／face（名所・名物から町を）／region（どの地域？）／nb（となりの町）／boss（ボスの問題）
-function nameChoices(c, n = 4) {
+const shownOnQMap = (x, target) => G.cleared[x] && x !== target && (chOf(x) !== chOf(target) || x === "19201"); // 問題の地図に 名前が 出る 町
+function nameChoices(c, n = 4, noShown = false) {
   const ch = chOf(c);
-  const near = sh(T[c].adj.filter(a => a !== c));
-  const same = sh(CH[ch].towns.filter(a => a !== c && !near.includes(a)));
-  const rest = sh(CODES.filter(a => a !== c && !near.includes(a) && !same.includes(a)));
+  const ok = x => !(noShown && shownOnQMap(x, c));
+  const near = sh(T[c].adj.filter(a => a !== c && ok(a)));
+  const same = sh(CH[ch].towns.filter(a => a !== c && !near.includes(a) && ok(a)));
+  const rest = sh(CODES.filter(a => a !== c && !near.includes(a) && !same.includes(a) && ok(a)));
   const pool = [...near.slice(0, 2), ...same, ...near.slice(2), ...rest];
   return sh([c, ...pool.slice(0, n - 1)]);
 }
-function mkWhere(c) { return { k: "w:" + c, type: "where", c, text: "光っている 町は どこ？", ans: c, opts: nameChoices(c) }; }
+function mkWhere(c) { return { k: "w:" + c, type: "where", c, text: "光っている 町は どこ？", ans: c, opts: nameChoices(c, 4, true) }; }
 function mkTap(c) { return { k: "t:" + c, type: "tap", c, text: `<b>${T[c].name}</b>（${T[c].yomi}）は どこ？ 地図を タップ！`, ans: c }; }
 function mkFace(c, i) { const f = T[c].faces[i]; return { k: `f:${c}:${i}`, type: "face", c, text: f.q, ans: c, opts: faceChoices(c, f) }; }
 function faceChoices(c, f) {
@@ -461,6 +472,7 @@ function nextQ() {
   const box = $("choices"); box.innerHTML = ""; box.style.display = "grid";
   const mini = $("mini"); mini.innerHTML = ""; mini.style.display = "none";
   $("qText").innerHTML = CUR.text;
+  $("foeS").textContent = CUR.type === "region" ? "" : (B.foe.sub || "");
   $("btnHint").style.visibility = CUR.type === "tap" || CUR.type === "order" ? "hidden" : "visible";
   if (CUR.type === "where" || CUR.type === "tap") {
     mini.style.display = "block";
@@ -530,10 +542,13 @@ function answer(v, btn) {
   const first = !B.retried[CUR.k];
   // 選択肢の色
   document.querySelectorAll("#choices .ch").forEach(b => { if (CUR.type === "order") return; if (b.dataset.v === String(CUR.ans)) b.classList.add("ok"); else if (b === btn) b.classList.add("ng"); else b.classList.add("off"); });
+  let redraw = null;
   if (CUR.type === "tap" || CUR.type === "where") {
     const svg = $("mini").querySelector("svg"); const hl = { [CUR.c]: "okhl", __lbl: { [CUR.c]: 1 } };
     if (!ok && CUR.type === "tap") { hl[v] = "nghl"; hl.__lbl[v] = 1; }
-    drawQMap(svg, hl);
+    if (!ok && CUR.type === "where") { hl.__lbl[v] = 0; }
+    $("choices").style.display = "none";  // 答えは 解説に 書くので、地図を 大きく 残す
+    redraw = () => drawQMap(svg, hl);
   }
   const e = $("expl");
   let head;
@@ -565,6 +580,7 @@ function answer(v, btn) {
   const nb = document.createElement("button"); nb.className = "nextbtn"; nb.textContent = "つぎへ ▶";
   nb.onclick = () => { if (G.hero.hp <= 0) return loseBattle(); $("choices").style.gridTemplateColumns = ""; nextQ(); };
   e.appendChild(nb); e.classList.add("on");
+  if (redraw) requestAnimationFrame(redraw);
   updBattleBars(); save();
   setTimeout(() => e.scrollIntoView({ block: "nearest" }), 30);
 }
@@ -700,7 +716,7 @@ function zukan(tab) {
   } else {
     html += `<div style="height:min(60vh,420px);background:#9bd4f5;border-radius:10px"><svg class="map" id="zmap"></svg></div><p class="small">クリアした 町だけ 名前が 出るよ。▲は 山。</p>`;
   }
-  html += `<div class="small" style="margin-top:10px">地図：国土数値情報（行政区域データ）国土交通省 を もとに 作成</div><div class="row"><button class="b" id="mOk">とじる</button></div>`;
+  html += `<div class="small" style="margin-top:10px">地域の 分け方は 県の 資料の 一つの 例（資料によって 少し ちがう）。<br>地図：国土数値情報（行政区域データ）国土交通省 を もとに 作成</div><div class="row"><button class="b" id="mOk">とじる</button></div>`;
   modal(html);
   $("zt1").onclick = () => zukan("town"); $("zt2").onclick = () => zukan("scroll"); $("zt3").onclick = () => zukan("map");
   $("mOk").onclick = closeModal;
@@ -713,7 +729,7 @@ function bookView() {
   const open = keys.filter(k => !G.book[k].ok), okd = keys.filter(k => G.book[k].ok);
   let html = `<h2>🔁 ふっかつの書</h2><p class="small">まちがえた 問題は ここに のこるよ。練習で 1回で 正しく 答えると「もう○」。</p>`;
   html += `<div class="row" style="justify-content:flex-start;margin:4px 0 8px"><button class="b" id="mGo" ${open.length ? "" : "disabled style='opacity:.4'"}>まだの問題を 練習（${Math.min(open.length, 6)}もん）</button></div>`;
-  const row = (k, st) => `<div class="bk"><span class="st ${st ? "n" : "y"}">${st ? "もう○" : "まだ"}</span>　${label(k)}<br><span class="small">まちがえた 回数 ${G.book[k].n}・さいご ${fmtDay(G.book[k].l)}</span></div>`;
+  const row = (k, st) => `<div class="bk"><span class="st ${st ? "n" : "y"}">${st ? "もう○" : "まだ"}</span>　${st ? label(k) : label(k).replace(/（こたえ：[^）]*）/, "")}<br><span class="small">まちがえた 回数 ${G.book[k].n}・さいご ${fmtDay(G.book[k].l)}</span></div>`;
   html += open.sort((a, b) => G.book[b].l - G.book[a].l).map(k => row(k, false)).join("") || "<p>まだの問題は ないよ！</p>";
   if (okd.length) html += `<div style="margin-top:8px;font-weight:700">もう○（${okd.length}）</div>` + okd.map(k => row(k, true)).join("");
   html += `<div class="row"><button class="b g" id="mOk">とじる</button></div>`;
@@ -764,7 +780,7 @@ function intro() {
   show("world"); renderWorld();
   spotlight([
     { t: "ようこそ！ わたしは 水晶のようせい <b>クリス</b>。まおうの <b>霧</b> で、山梨県の 27の 町の 名前が きえてしまったの。いっしょに 取りもどそう！" },
-    { sel: "#mapwrap", t: "これが <b>山梨県の 地図</b>。色は 5つの 地域の ちがい。灰色は 霧の中の 町、こい灰色は まだ 行けない 地域だよ。" },
+    { sel: "#mapwrap", t: "これが <b>山梨県の 地図</b>（いまいる 地域の まわりを 大きく 見せているよ。上の「🗺️ぜんたい」で 県ぜんぶ）。灰色は 霧の中の 町、こい灰色は まだ 行けない 地域。霧が はれると、地域ごとの 色が つくよ。" },
     { sel: "#mapwrap", t: "<b>光っている 町</b> を タップすると その町へ 進むよ。町に 入ると まものが 出てくる。問題に 答えて たおそう！ 勝つと <b>水晶の かけら</b> 💎 と 町の 名前が もどるよ。" },
     { sel: "#bar", t: "上の 帯は ゆうしゃの ようす。<b>HP</b> は まちがえると へる。0に なると 甲府の 宿屋へ もどる（水晶は へらない）。<b>MP</b> は バトルの「🪄ヒント」で つかうと、ちがう 答えが 2つ きえるよ。" },
     { sel: "#btnPoint", t: "<b>📜ポイント</b>：その 地域の 町の 見方を、地図を 動かしながら 教えるよ。こまったら 押してね。" },
@@ -784,8 +800,10 @@ function point(n) {
     if (step === 1) body = `<p>① <b>見方</b>：${P.how}</p><div style="height:min(46vh,330px);background:#9bd4f5;border-radius:10px"><svg class="map" id="pmap"></svg></div><p id="pcap" style="font-weight:700;text-align:center;min-height:1.6em"></p>`;
     if (step === 2) body = `<p>② <b>いっしょに 1問</b>：${P.try.q}</p><div style="height:min(40vh,300px);background:#9bd4f5;border-radius:10px"><svg class="map" id="pmap"></svg></div><p id="pcap" style="min-height:1.6em">${P.try.hint}</p>`;
     if (step === 3) body = `<p>③ <b>まちがえやすい 所</b></p>${P.trap.map(x => `<div class="bk">⚠️ ${x}</div>`).join("")}`;
-    modal(`<h2>📜 ${ch.name}の ポイント</h2>${body}<div class="row"><span class="small" style="margin-right:auto">${step + 1}/4</span>${step > 0 ? `<button class="b g" id="pPrev">もどる</button>` : ""}<button class="b" id="pNext">${step === 3 ? "とじる" : "つぎへ"}</button></div>`);
+    const nav = Math.min(unlockedCh(), CH.length - 1) > 0 ? `<div class="tabs">${CH.slice(0, Math.min(unlockedCh(), CH.length - 1) + 1).map((c2, i) => `<button class="${i === n ? "on" : ""}" data-pn="${i}">${c2.name}</button>`).join("")}</div>` : "";
+    modal(`<h2>📜 ${ch.name}の ポイント</h2>${nav}${body}<div class="row"><span class="small" style="margin-right:auto">${step + 1}/4</span>${step > 0 ? `<button class="b g" id="pPrev">もどる</button>` : ""}<button class="b" id="pNext">${step === 3 ? "とじる" : "つぎへ"}</button></div>`);
     if (step > 0) $("pPrev").onclick = () => { step--; render(); };
+    document.querySelectorAll("[data-pn]").forEach(b => b.onclick = () => { clearInterval(timer); point(+b.dataset.pn); });
     $("pNext").onclick = () => { if (step === 3) { clearInterval(timer); G.pointSeen[n] = 1; save(); closeModal(); return; } if (step === 2 && !tried) { $("pcap").innerHTML = "👉 まず 地図を タップしてみよう（まちがえても 大丈夫）"; return; } step++; render(); };
     if (step === 1) {
       // 地域の町を 順番に 光らせる（大きい町 → まん中 → まわり）
