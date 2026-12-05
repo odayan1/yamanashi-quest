@@ -43,9 +43,16 @@ svg.map{width:100%;height:100%;touch-action:manipulation}
 .town{stroke:#ffffff;stroke-width:1.6;transition:fill .4s}
 .town.fog{fill:#aab3bf}
 .town.lock{fill:#6c7685}
-.town.can{animation:glow 1.3s ease-in-out infinite}
+.town.can{animation:glow 1.1s ease-in-out infinite}
 @keyframes glow{50%{fill:#fff3b0}}
-.town.hl{fill:#ffd23f!important;stroke:#d00000;stroke-width:3.5}
+/* 「光っている 町」：中が 点滅して、外がわに 光る ふち（2026-12-06 まっさん「光ってると言ってるけど光ってない」） */
+.town.hl{fill:#ffd23f;animation:hlp .9s ease-in-out infinite}
+@keyframes hlp{0%,100%{fill:#ffc300}50%{fill:#fffbe0}}
+.halo{fill:none;pointer-events:none;stroke-linejoin:round;animation:halo .9s ease-in-out infinite}
+.halo.blur{stroke:#fff176}
+.halo.line{stroke:#ff8f00}
+@keyframes halo{0%,100%{stroke-opacity:1}50%{stroke-opacity:.25}}
+@media (prefers-reduced-motion:reduce){.town.hl,.town.can,.halo{animation:none}}
 .town.okhl{fill:#7ee081!important;stroke:#0a7f2e;stroke-width:3.5}
 .town.nghl{fill:#ff8b8b!important;stroke:#a4161a;stroke-width:3.5}
 .lbl{font-size:15px;font-weight:700;fill:#14213d;paint-order:stroke;stroke:#fff;stroke-width:3.5px;pointer-events:none;text-anchor:middle}
@@ -56,7 +63,7 @@ svg.map{width:100%;height:100%;touch-action:manipulation}
 .msg{background:var(--win);border-top:3px solid #fff;padding:10px 12px;min-height:74px;font-size:15px;line-height:1.55}
 .msg b{color:var(--gold)}
 /* バトル */
-#battle{background:linear-gradient(#1b263b,#0d1b2a)}
+#battle{background:linear-gradient(#1b263b,#0d1b2a);overflow-y:auto}
 .foe{display:flex;align-items:center;gap:10px;padding:8px 12px}
 .foe .e{font-size:54px;line-height:1;transition:transform .2s}
 .foe .e.hit{animation:hit .4s}
@@ -110,6 +117,27 @@ svg.map{width:100%;height:100%;touch-action:manipulation}
 #bub .skip{background:#e2e8f0;color:var(--ink)}
 .toast{pointer-events:none;position:fixed;left:50%;top:64px;transform:translateX(-50%);background:var(--gold);color:#3b2600;font-weight:700;padding:10px 18px;border-radius:12px;z-index:70;display:none;font-size:17px;text-align:center}
 .small{font-size:12px;opacity:.75}
+/* 本物の 写真（2026-12-06 まっさん「実物を 見られた方が いい」） */
+.ph{margin:8px 0 0;cursor:pointer}
+.ph img{display:block;width:100%;max-height:210px;object-fit:cover;border-radius:10px;background:#e2e8f0}
+.ph figcaption{font-size:13px;line-height:1.45;margin-top:3px}
+.ph .cr,.pv .cr{display:block;font-size:11px;opacity:.7}
+.ph.sm{display:flex;gap:8px;align-items:flex-start;margin-top:6px}
+.ph.sm img{width:92px;height:70px;flex:none}
+.ph.sm figcaption{margin:0;font-size:12px}
+.ph2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ph2 .ph img{max-height:130px;height:130px}
+.zc .zimg{display:block;width:100%;height:62px;object-fit:cover;border-radius:7px;margin-bottom:3px;background:#e2e8f0}
+.zc.hasph{cursor:pointer}
+.pv{position:fixed;inset:0;z-index:80;background:rgba(5,10,25,.9);display:none;align-items:center;justify-content:center;padding:10px}
+.pv.on{display:flex}
+.pv .in{background:#fff;color:var(--ink);border-radius:14px;width:min(560px,100%);max-height:94vh;overflow:auto;padding:10px 12px;line-height:1.55}
+.pv img{display:block;width:100%;height:auto;border-radius:10px}
+.pv .one{margin-bottom:12px}
+.pv a{color:#1f6feb}
+.cred{font-size:12px;border-bottom:1px solid #e2e8f0;padding:5px 0;display:flex;gap:8px;align-items:center}
+.cred img{width:56px;height:42px;object-fit:cover;border-radius:6px;flex:none}
+.cred a{color:#1f6feb}
 </style>
 </head>
 <body>
@@ -181,9 +209,11 @@ svg.map{width:100%;height:100%;touch-action:manipulation}
 <div id="spot"></div>
 <div id="bub"><div class="who" id="bubWho"></div><div id="bubText"></div><div class="row"><button class="skip" id="bubSkip">とばす</button><span class="small" id="bubNo"></span><button id="bubNext">つぎへ</button></div></div>
 <div class="toast" id="toast"></div>
+<div class="pv" id="pv"><div class="in" id="pvIn"></div></div>
 
 <script src="map.js"></script>
 <script src="data.js"></script>
+<script src="photos.js"></script>
 <script>
 "use strict";
 // ================= 設定・保存 =================
@@ -265,6 +295,7 @@ function fitBox(b, ar) { // 画面の縦横比 ar（=w/h）に合わせて広げ
   let [x, y, w, h] = b; if (w / h < ar) { const nw = h * ar; x -= (nw - w) / 2; w = nw; } else { const nh = w / ar; y -= (nh - h) / 2; h = nh; }
   return [x, y, w, h];
 }
+let glowSeq = 0;
 // 地図を svg に描く。opt: {labels:'cleared'|'none'|'all', state:true(霧など), onTap, hl:{code:cls}, box}
 function drawMap(svg, opt) {
   svg.innerHTML = "";
@@ -287,6 +318,20 @@ function drawMap(svg, opt) {
     const p = el("path", { d: t.d, class: cls, fill, "data-c": c, "fill-rule": "evenodd" }, g);
     p.style.strokeWidth = (1.2 * k) + "px";
   });
+  // 光っている 町（問題の hl と、冒険の 地図で 行ける町 can）の ふちを 光らせる
+  const glowing = CODES.filter(c => (opt.hl && opt.hl[c] === "hl") || (opt.state && opt.can && opt.can.includes(c)));
+  if (glowing.length) {
+    let defs = svg.querySelector("defs") || el("defs", {}, svg);
+    const fid = "glowF" + (++glowSeq); // 地図が いくつも あるので、毎回 ちがう id
+    const f = el("filter", { id: fid, x: "-50%", y: "-50%", width: "200%", height: "200%" }, defs);
+    el("feGaussianBlur", { stdDeviation: 3 * k }, f);
+    const hg = el("g", {}, svg);
+    glowing.forEach(c => {
+      const big = opt.hl && opt.hl[c] === "hl" ? 1 : 0.7;
+      const b = el("path", { d: T[c].d, class: "halo blur", filter: `url(#${fid})` }, hg); b.style.strokeWidth = (9 * big * k) + "px";
+      const l = el("path", { d: T[c].d, class: "halo line" }, hg); l.style.strokeWidth = (3 * big * k) + "px";
+    });
+  }
   // 小さい町は 押しやすいように 見えない丸を重ねる
   if (opt.onTap) {
     CODES.forEach(c => { if (T[c].small) el("circle", { cx: T[c].cx, cy: T[c].cy, r: 16 * k, fill: "transparent", "data-c": c }, g); });
@@ -576,7 +621,8 @@ function answer(v, btn) {
     const right = CUR.cardsRight.map((t, i) => `${i + 1}. ${t}`).join("<br>");
     head += `<div style="margin-top:4px">正しい 順番：<br>${right}</div>`;
   }
-  e.innerHTML = head + `<div style="margin-top:4px">${explainFor(CUR)}</div>`;
+  const qph = photoForQ(CUR);
+  e.innerHTML = head + `<div style="margin-top:4px">${explainFor(CUR)}</div>` + (qph ? phFig(qph, true) : "");
   const nb = document.createElement("button"); nb.className = "nextbtn"; nb.textContent = "つぎへ ▶";
   nb.onclick = () => { if (G.hero.hp <= 0) return loseBattle(); $("choices").style.gridTemplateColumns = ""; nextQ(); };
   e.appendChild(nb); e.classList.add("on");
@@ -599,7 +645,7 @@ function winBattle() {
     G.cleared[B.code] = 1; h.hp = Math.min(maxHp(), h.hp + 3); gainExp(10);
     logBattle("バトル " + T[B.code].name);
     const t = T[B.code];
-    msg = `<h2>💎 水晶の かけらを 手に入れた！</h2><p>霧が はれて、町の 名前が もどった！</p><p style="font-size:22px;margin:4px 0"><b>${t.name}</b>（${t.yomi}）</p><p>${CH[chOf(B.code)].name}の ${t.kind}${t.faces && t.faces.length ? "<br>🏞️ " + t.faces.map(f => f.short).join("<br>🏞️ ") : ""}</p><p class="small">📖ずかんに のったよ（💎${crystals()}/27）</p>`;
+    msg = `<h2>💎 水晶の かけらを 手に入れた！</h2><p>霧が はれて、町の 名前が もどった！</p><p style="font-size:22px;margin:4px 0"><b>${t.name}</b>（${t.yomi}）</p><p>${CH[chOf(B.code)].name}の ${t.kind}${t.faces && t.faces.length ? "<br>🏞️ " + t.faces.map(f => f.short).join("<br>🏞️ ") : ""}</p>${townPhotos(B.code).length ? (townPhotos(B.code).length > 1 ? `<div class="ph2">${townPhotos(B.code).slice(0, 2).map(id => phFig(id)).join("")}</div>` : phFig(townPhotos(B.code)[0])) : ""}<p class="small">📖ずかんに のったよ（💎${crystals()}/27）</p>`;
     save(); return afterWin(msg, () => { if (B.code === "19201" && !G.kofu) return kofuEvent(); });
   }
   if (B.kind === "kofu") { G.kofu = true; h.mp = maxMp(); logBattle("水晶の賢者"); save(); return afterWin(`<h2>🗡️ 水晶の剣を 手に入れた！</h2><p>${KOFU_EVENT.after}</p><p class="small">MP が ぜんかいした！</p>`); }
@@ -607,7 +653,7 @@ function winBattle() {
     G.boss[B.n] = 1; h.hp = maxHp(); h.mp = maxMp(); gainExp(30); logBattle("ボス " + CH[B.n].name);
     const nx = CH[B.n + 1];
     save();
-    return afterWin(`<h2>🏆 ${CH[B.n].boss.name}を たおした！</h2><p>${CH[B.n].boss.after}</p><p>📜 なぜの巻物「${CH[B.n].boss.scroll}」が ずかんに のった！</p><p>${nx ? `霧が はれて <b>${nx.name}</b> へ 進めるように なった！` : `山梨の 5つの地域が ぜんぶ もどった！ でも 富士山の 上に まおうの 気配が…`}</p>`, () => { if (nx && !G.pointSeen[B.n + 1]) setTimeout(() => toast(`📜ポイント で ${nx.name}の 見方を 先に 見られるよ`), 300); });
+    return afterWin(`<h2>🏆 ${CH[B.n].boss.name}を たおした！</h2><p>${CH[B.n].boss.after}</p><p>📜 なぜの巻物「${CH[B.n].boss.scroll}」が ずかんに のった！</p>${phFig(SCROLL_PHOTO[B.n])}<p>${nx ? `霧が はれて <b>${nx.name}</b> へ 進めるように なった！` : `山梨の 5つの地域が ぜんぶ もどった！ でも 富士山の 上に まおうの 気配が…`}</p>`, () => { if (nx && !G.pointSeen[B.n + 1]) setTimeout(() => toast(`📜ポイント で ${nx.name}の 見方を 先に 見られるよ`), 300); });
   }
   if (B.kind === "final") { G.final = true; h.hp = maxHp(); logBattle("まおう"); save(); return afterWin(FINAL.ending(h.name)); }
   if (B.kind === "review") { logBattle("ふっかつ"); h.hp = Math.min(maxHp(), h.hp + 2); save(); return afterWin(`<h2>✨ まちがいの影を たおした！</h2><p>${B.firstOk}/${B.total} もん 1回で せいかい。</p><p class="small">1回で 正しく 答えた問題は ふっかつの書で「もう○」になるよ。</p>`); }
@@ -653,7 +699,7 @@ function startTown(c) {
 }
 function kofuEvent() {
   const ev = KOFU_EVENT;
-  modal(`<h2>${ev.e} ${ev.name}</h2><p>${ev.talk}</p><div class="row"><button class="b" id="mOk">ちょうせんする</button></div>`);
+  modal(`<h2>${ev.e} ${ev.name}</h2><p>${ev.talk}</p><p>「これが 本物の 水晶じゃ。」</p>${phFig(SCROLL_PHOTO.kofu)}<div class="row"><button class="b" id="mOk">ちょうせんする</button></div>`);
   $("mOk").onclick = () => { closeModal(); startBattle({ kind: "kofu", foe: { e: ev.e, name: ev.name, sub: "水晶の なぞ" }, qs: ev.qs.map((_, i) => bossQ(9, i)) }); };
 }
 function startBoss(n) {
@@ -689,6 +735,49 @@ function startReview(auto) {
   startBattle({ kind: "review", foe: { e: "👤", name: "まちがいの影 が あらわれた！", sub: "前に まちがえた 問題" }, qs });
 }
 
+// ================= 本物の 写真 =================
+const esc = x => String(x).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+const credit = P => `${P.kind || "写真"}：${esc(P.by)}／${esc(P.lic)}（Wikimedia Commons）`;
+const phPos = P => P.pos ? ` style="object-position:${P.pos}"` : "";
+// 1枚の 写真（タップで 大きく）。sm＝小さい 横ならび
+function phFig(id, sm) {
+  const P = PHOTOS[id]; if (!P) return "";
+  return `<figure class="ph${sm ? " sm" : ""}" data-ph="${id}"><img src="${P.src}" alt="${esc(P.cap)}" loading="lazy"${phPos(P)}><figcaption>📷 ${P.cap}${sm ? "<span class=\"cr\">（タップで 大きく）</span>" : ""}<span class="cr">${credit(P)}</span></figcaption></figure>`;
+}
+// 町の 写真（顔の 順・同じ 写真は 1回）
+function townPhotos(c) { const out = []; (T[c].faces || []).forEach((f, i) => { const id = FACE_PHOTO[`f:${c}:${i}`]; if (id && !out.includes(id)) out.push(id); }); return out; }
+// 問題に 答えたあとに 出す 写真（まおう戦は いろいろな 問題が まざるので 出さない）
+function photoForQ(spec) {
+  if (!spec || !spec.k || (B && B.kind === "final")) return null;
+  if (spec.type === "face") return FACE_PHOTO[spec.k] || null;
+  if (spec.type === "boss") return Q_PHOTO[spec.k] || null;
+  return null;
+}
+function openPhotos(ids) {
+  $("pvIn").innerHTML = ids.filter(id => PHOTOS[id]).map(id => { const P = PHOTOS[id]; return `<div class="one"><img src="${P.src}" alt="${esc(P.cap)}"><div style="margin-top:4px">📷 ${P.cap}</div><span class="cr">${credit(P)}・<a href="${P.page}" target="_blank" rel="noopener">出典ページ</a>${P.licUrl ? `・<a href="${P.licUrl}" target="_blank" rel="noopener">ライセンス</a>` : ""}・ちいさく して 使用</span></div>`; }).join("") + `<div class="row" style="display:flex;justify-content:flex-end"><button class="b" id="pvOk" style="border:none;border-radius:10px;padding:9px 16px;font-weight:700;background:#1f6feb;color:#fff">とじる</button></div>`;
+  $("pv").classList.add("on"); $("pvIn").scrollTop = 0;
+  $("pvOk").onclick = () => $("pv").classList.remove("on");
+}
+$("pv").onclick = ev => { if (ev.target.id === "pv") $("pv").classList.remove("on"); };
+document.addEventListener("click", ev => {
+  if (ev.target.closest && ev.target.closest("#pv")) return;
+  const f = ev.target.closest && ev.target.closest("[data-ph],[data-phs]");
+  if (!f) return;
+  openPhotos(f.dataset.ph ? [f.dataset.ph] : f.dataset.phs.split(","));
+});
+// もう 見られる 写真（取りもどした町・たおしたボスの 巻物・水晶の賢者）。まだの 写真は 説明を 伏せる（問題の 答えが 先に 見えないように）
+function photoOpen(id) {
+  if (id === SCROLL_PHOTO.kofu) return true; // はじめに で 見せている
+  if (CODES.some(c => G.cleared[c] && townPhotos(c).includes(id))) return true;
+  if (CH.some((_, n) => G.boss[n] && SCROLL_PHOTO[n] === id)) return true;
+  if (G.kofu && Object.keys(Q_PHOTO).some(k => k.startsWith("b:9:") && Q_PHOTO[k] === id)) return true;
+  return false;
+}
+function creditList() {
+  return `<p class="small">ゲームの 写真と 絵は ぜんぶ 本物です。Wikimedia Commons（だれでも 使える 写真の 図書館）の 写真を、ライセンス（使い方の 決まり）を 守って ちいさく して 使っています。</p>` +
+    Object.keys(PHOTOS).map(id => { const P = PHOTOS[id]; const o = photoOpen(id); return `<div class="cred">${o ? `<img src="${P.src}" alt="" loading="lazy" data-ph="${id}"${phPos(P)}>` : `<span style="width:56px;height:42px;border-radius:6px;background:#cbd5e1;flex:none;display:flex;align-items:center;justify-content:center">？</span>`}<div>${o ? P.cap.split("。")[0] : "？？？（まだ 見ていない 写真）"}<br>${esc(P.by)}／${P.licUrl ? `<a href="${P.licUrl}" target="_blank" rel="noopener">${esc(P.lic)}</a>` : esc(P.lic)}・<a href="${P.page}" target="_blank" rel="noopener">出典ページ</a></div></div>`; }).join("");
+}
+
 // ================= モーダル・ずかん・ふっかつの書 =================
 function modal(html) { $("card").innerHTML = html; $("modal").classList.add("on"); $("card").scrollTop = 0; }
 function closeModal() { $("modal").classList.remove("on"); }
@@ -698,27 +787,30 @@ function toast(h) { const t = $("toast"); t.innerHTML = h; t.style.display = "bl
 $("btnZukan").onclick = () => zukan("town");
 $("btnWide").onclick = () => { G.wide = !G.wide; save(); renderWorld(); };
 function zukan(tab) {
-  let html = `<h2>📖 ずかん</h2><div class="tabs"><button id="zt1" class="${tab === "town" ? "on" : ""}">町（${clearedN()}/27）</button><button id="zt2" class="${tab === "scroll" ? "on" : ""}">なぜの巻物</button><button id="zt3" class="${tab === "map" ? "on" : ""}">地図</button></div>`;
+  let html = `<h2>📖 ずかん</h2><div class="tabs"><button id="zt1" class="${tab === "town" ? "on" : ""}">町（${clearedN()}/27）</button><button id="zt2" class="${tab === "scroll" ? "on" : ""}">なぜの巻物</button><button id="zt3" class="${tab === "map" ? "on" : ""}">地図</button><button id="zt4" class="${tab === "photo" ? "on" : ""}">写真</button></div>`;
   if (tab === "town") {
     CH.forEach((ch, n) => {
       html += `<div style="margin:8px 0 4px;font-weight:700"><span class="tag" style="background:${ch.color}">${ch.name}</span> ${ch.towns.filter(c => G.cleared[c]).length}/${ch.towns.length}</div><div class="zgrid">`;
       ch.towns.forEach(c => {
         const t = T[c];
-        html += G.cleared[c] ? `<div class="zc"><b>${t.name}</b><span class="small">${t.yomi}</span>${t.faces && t.faces.length ? `<div style="font-size:12px;margin-top:2px">🏞️ ${t.faces.map(f => f.short).join("<br>🏞️ ")}</div>` : ""}</div>` : `<div class="zc lock">？？？<br><span class="small">まだ</span></div>`;
+        const tp = townPhotos(c);
+        html += G.cleared[c] ? `<div class="zc${tp.length ? " hasph" : ""}"${tp.length ? ` data-phs="${tp.join(",")}"` : ""}>${tp.length ? `<img class="zimg" src="${PHOTOS[tp[0]].src}" alt="" loading="lazy"${phPos(PHOTOS[tp[0]])}>` : ""}<b>${t.name}</b><span class="small">${t.yomi}</span>${t.faces && t.faces.length ? `<div style="font-size:12px;margin-top:2px">🏞️ ${t.faces.map(f => f.short).join("<br>🏞️ ")}</div>` : ""}</div>` : `<div class="zc lock">？？？<br><span class="small">まだ</span></div>`;
       });
       html += `</div>`;
     });
   } else if (tab === "scroll") {
     const got = CH.map((ch, n) => G.boss[n] ? ch.boss : null).filter(Boolean);
-    if (G.kofu) html += `<div class="bk"><b>💎 ${KOFU_EVENT.scroll}</b><br>${KOFU_EVENT.order.map((s, i) => `${i + 1}. ${s}`).join("<br>")}</div>`;
+    if (G.kofu) html += `<div class="bk"><b>💎 ${KOFU_EVENT.scroll}</b><br>${KOFU_EVENT.order.map((s, i) => `${i + 1}. ${s}`).join("<br>")}${phFig(SCROLL_PHOTO.kofu, true)}</div>`;
     if (!got.length && !G.kofu) html += `<p>ボスを たおすと「なぜ そうなったのか」の 巻物が 手に入るよ。</p>`;
-    got.forEach(b => { html += `<div class="bk"><b>${b.e} ${b.scroll}</b><br>${b.order.map((s, i) => `${i + 1}. ${s}`).join("<br>")}<div class="small" style="margin-top:2px">${b.orderE}</div></div>`; });
+    CH.forEach((ch, n) => { if (!G.boss[n]) return; const b = ch.boss; html += `<div class="bk"><b>${b.e} ${b.scroll}</b><br>${b.order.map((s, i) => `${i + 1}. ${s}`).join("<br>")}<div class="small" style="margin-top:2px">${b.orderE}</div>${phFig(SCROLL_PHOTO[n], true)}</div>`; });
+  } else if (tab === "photo") {
+    html += creditList();
   } else {
     html += `<div style="height:min(60vh,420px);background:#9bd4f5;border-radius:10px"><svg class="map" id="zmap"></svg></div><p class="small">クリアした 町だけ 名前が 出るよ。▲は 山。</p>`;
   }
-  html += `<div class="small" style="margin-top:10px">地域の 分け方は 県の 資料の 一つの 例（資料によって 少し ちがう）。<br>地図：国土数値情報（行政区域データ）国土交通省 を もとに 作成</div><div class="row"><button class="b" id="mOk">とじる</button></div>`;
+  html += `<div class="small" style="margin-top:10px">地域の 分け方は 県の 資料の 一つの 例（資料によって 少し ちがう）。<br>地図：国土数値情報（行政区域データ）国土交通省 を もとに 作成<br>写真：Wikimedia Commons（撮った人・ライセンスは「写真」の タブ）</div><div class="row"><button class="b" id="mOk">とじる</button></div>`;
   modal(html);
-  $("zt1").onclick = () => zukan("town"); $("zt2").onclick = () => zukan("scroll"); $("zt3").onclick = () => zukan("map");
+  $("zt1").onclick = () => zukan("town"); $("zt2").onclick = () => zukan("scroll"); $("zt3").onclick = () => zukan("map"); $("zt4").onclick = () => zukan("photo");
   $("mOk").onclick = closeModal;
   if (tab === "map") requestAnimationFrame(() => drawMap($("zmap"), { labels: "cleared", mountains: true, state: true }));
 }
@@ -779,12 +871,12 @@ function spotlight(steps, done) {
 function intro() {
   show("world"); renderWorld();
   spotlight([
-    { t: "ようこそ！ わたしは 水晶のようせい <b>クリス</b>。まおうの <b>霧</b> で、山梨県の 27の 町の 名前が きえてしまったの。いっしょに 取りもどそう！" },
+    { t: "ようこそ！ わたしは 水晶のようせい <b>クリス</b>。まおうの <b>霧</b> で、山梨県の 27の 町の 名前が きえてしまったの。いっしょに 取りもどそう！" + phFig(SCROLL_PHOTO.kofu, true).replace("📷 ", "📷 これが 本物の ") },
     { sel: "#mapwrap", t: "これが <b>山梨県の 地図</b>（いまいる 地域の まわりを 大きく 見せているよ。上の「🗺️ぜんたい」で 県ぜんぶ）。灰色は 霧の中の 町、こい灰色は まだ 行けない 地域。霧が はれると、地域ごとの 色が つくよ。" },
     { sel: "#mapwrap", t: "<b>光っている 町</b> を タップすると その町へ 進むよ。町に 入ると まものが 出てくる。問題に 答えて たおそう！ 勝つと <b>水晶の かけら</b> 💎 と 町の 名前が もどるよ。" },
     { sel: "#bar", t: "上の 帯は ゆうしゃの ようす。<b>HP</b> は まちがえると へる。0に なると 甲府の 宿屋へ もどる（水晶は へらない）。<b>MP</b> は バトルの「🪄ヒント」で つかうと、ちがう 答えが 2つ きえるよ。" },
     { sel: "#btnPoint", t: "<b>📜ポイント</b>：その 地域の 町の 見方を、地図を 動かしながら 教えるよ。こまったら 押してね。" },
-    { sel: "#btnZukan", t: "<b>📖ずかん</b>：取りもどした 町、ボスを たおして 手に入る「なぜの巻物」、地図が 見られるよ。" },
+    { sel: "#btnZukan", t: "<b>📖ずかん</b>：取りもどした 町、ボスを たおして 手に入る「なぜの巻物」、地図、本物の 写真が 見られるよ。" },
     { sel: "#btnBook", t: "<b>🔁ふっかつ</b>：まちがえた 問題が のこる 書。ここから 練習すると、まちがえた 問題だけ もう一度 出るよ。" },
     { t: "地域の 町を ぜんぶ まわると <b>ボス</b> が 出る。ボスを たおすと 次の 地域へ。5つの 地域の ボスを たおしたら、<b>富士山</b> の 上で まおうと さいごの たたかい！ さあ、まずは まん中の 光っている町へ！" }
   ], () => { G.intro = true; save(); renderWorld(); });
